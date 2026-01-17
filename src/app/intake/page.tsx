@@ -1,0 +1,187 @@
+"use client"
+import React, { useState, useEffect } from 'react'
+import { Chat, ChatInput, Header, Popup, ErrorBoundary, TipsCarousel } from '../components'
+import { useStoryChat } from '@/lib/hooks/useStoryChat'
+
+const Intake = () => {
+    const [userInput, setUserInput] = useState('');
+    const [hasStarted, setHasStarted] = useState(false);
+
+    const {
+        messages,
+        currentQuestion,
+        totalQuestions,
+        sessionId,
+        isComplete,
+        isLoading,
+        error,
+        showGenerateButton,
+        videoGenerated,
+        videoGenerating,
+        showEmailPopup,
+        startSession,
+        submitAnswer,
+        storeEmail,
+        generateVideo,
+        editMessage,
+        startEditing,
+        cancelEditing,
+        resetSession,
+        clearError,
+        checkBackendHealth,
+        closeEmailPopup,
+        emailSubmitted
+    } = useStoryChat();
+
+    // Check backend health on component mount
+    useEffect(() => {
+        const checkHealth = async () => {
+            const isHealthy = await checkBackendHealth();
+            if (!isHealthy) {
+                console.warn('Backend server is not available');
+            }
+        };
+        checkHealth();
+    }, [checkBackendHealth]);
+
+    // Auto-start session if user hasn't started yet
+    useEffect(() => {
+        if (!hasStarted && !sessionId && messages.length === 0) {
+            setHasStarted(true);
+            startSession();
+        }
+    }, [hasStarted, sessionId, messages.length, startSession]);
+
+    // No longer show popup early - email capture moved to Generate Video button
+
+    const handleGenerateVideo = () => {
+        // Generate video immediately - popup will show after delay if needed
+        generateVideo();
+    };
+
+    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        setUserInput(e.target.value);
+    };
+
+    const handleSubmit = async () => {
+        if (!userInput.trim() || isLoading) return;
+
+        const inputText = userInput.trim();
+        setUserInput('');
+
+        try {
+            await submitAnswer(inputText);
+        } catch (error) {
+            console.error('Failed to submit answer:', error);
+        }
+    };
+
+    const handleReset = () => {
+        resetSession();
+        setHasStarted(false);
+        setUserInput('');
+    };
+
+    const handleClosePopup = () => {
+        closeEmailPopup();
+    };
+
+    const handleEmailCapture = async (email?: string) => {
+        // Store email - it will be used when video finishes generating
+        storeEmail(email);
+        // Don't close popup here - let the popup handle its own flow
+        // closeEmailPopup();
+    };
+
+    const handleEditMessage = (index: number, newMessage: string) => {
+        // 1. Update local state
+        editMessage(index, newMessage);
+
+        // 2. Check if it's a storyboard message
+        // We check the new message content for storyboard markers
+        const isStoryboard = (newMessage.includes('**Your video will be ready') || newMessage.includes('**Storyboard:')) && newMessage.includes('**Scene');
+
+        if (isStoryboard) {
+            // Trigger generation immediately with the new text
+            generateVideo(undefined, newMessage);
+        }
+    };
+
+    const getPlaceholderText = () => {
+        if (isComplete) return "Your story is complete!";
+        if (isLoading) {
+            if (currentQuestion === 1) return "Completing question 1 of 4";
+            if (currentQuestion === 2) return "Completing question 2 of 4";
+            if (currentQuestion === 3) return "Completing question 3 of 4";
+            if (currentQuestion === 4) return "Writing the script for your video";
+            return "Writing your script (Few seconds)";
+        }
+        return `Q${currentQuestion} of ${totalQuestions}: Type your answer here...`;
+    };
+
+    return (
+        <ErrorBoundary>
+            {showEmailPopup && <Popup handleClose={handleClosePopup} onGenerateVideo={handleEmailCapture} />}
+            <div className="h-screen flex flex-col" style={{ backgroundImage: 'url(/images/background.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' }}>
+                <Header />
+                <div className='flex-1 sm:px-20 px-5 pb-10 overflow-y-auto scrollbar-hide'>
+                    <div className="flex flex-col items-center gap-4 py-10">
+                        <div className="text-center mb-2">
+                            <h1 className='text-4xl font-serif font-bold text-black mb-1'>
+                                Start Your Story Interview
+                            </h1>
+                            <p className='text-lg text-gray-700 font-serif'>
+                                your story stays private unless you choose to share it
+                            </p>
+                        </div>
+                        <div className="flex items-center gap-4">
+                            {error && (
+                                <button
+                                    onClick={clearError}
+                                    className="text-sm font-space-mono text-red-600 hover:text-red-800 underline"
+                                >
+                                    Clear Error
+                                </button>
+                            )}
+                        </div>
+                        {error && (
+                            <div className="bg-red-100 border border-red-300 text-red-700 px-4 py-2 rounded text-sm max-w-md text-center">
+                                {error}
+                            </div>
+                        )}
+                    </div>
+
+                    <Chat
+                        messages={messages}
+                        onEditMessage={handleEditMessage}
+                        onStartEditing={startEditing}
+                        onCancelEditing={cancelEditing}
+                        onStartNewStory={handleReset}
+                        videoGenerated={videoGenerated}
+                        videoGenerating={videoGenerating}
+                    />
+
+                    {/* Input box positioned right under the chat */}
+                    <div className='mt-6'>
+                        <ChatInput
+                            placeholder={getPlaceholderText()}
+                            value={userInput}
+                            onChange={handleInputChange}
+                            onClick={handleSubmit}
+                            disabled={isLoading || isComplete}
+                        />
+                        {videoGenerated && (
+                            <div className="text-center mt-4">
+                                <p className="text-gray-600 font-light text-lg font-sans">
+                                    A gift to you from <a href="https://numina.team" target="_blank" rel="noopener noreferrer" className="underline hover:text-gray-700">Numina.team</a>
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </ErrorBoundary>
+    )
+}
+
+export default Intake
